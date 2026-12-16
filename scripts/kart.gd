@@ -23,8 +23,23 @@ const DRIFT_TIERS := [1.0, 2.0, 3.0]            # charge needed for blue / orang
 const DRIFT_BOOSTS := [0.0, 0.6, 1.0, 1.5]      # boost seconds per tier
 const TIER_COLORS := [Color(1, 1, 1), Color(0.3, 0.7, 1.0), Color(1.0, 0.55, 0.1), Color(0.8, 0.3, 1.0)]
 
+## Blender models in assets/karts, picked per racer with kart_type.
+const KART_MODELS := {
+	"classic": "res://assets/karts/kart_classic.glb",
+	"speedster": "res://assets/karts/kart_speedster.glb",
+	"bruiser": "res://assets/karts/kart_bruiser.glb",
+}
+## Light stat differences between the three karts (multipliers).
+const KART_STATS := {
+	"classic":   {"speed": 1.0,  "accel": 1.0,  "handling": 1.0,  "offroad": 1.0,  "mass": 60.0},
+	"speedster": {"speed": 1.05, "accel": 0.9,  "handling": 1.08, "offroad": 0.9,  "mass": 50.0},
+	"bruiser":   {"speed": 0.98, "accel": 0.88, "handling": 0.9,  "offroad": 1.2,  "mass": 90.0},
+}
+
 var is_player := false
 var kart_name := "Kart"
+var kart_type := "classic"
+var stats: Dictionary = KART_STATS["classic"]
 var body_color := Color.RED
 var track: TrackData
 var race        # main.gd
@@ -81,7 +96,8 @@ var _drift_was_held := false
 func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 3
-	mass = 60.0
+	stats = KART_STATS.get(kart_type, KART_STATS["classic"])
+	mass = stats["mass"]
 	gravity_scale = 2.2
 	lock_rotation = true
 	can_sleep = false
@@ -107,6 +123,53 @@ func _build_model() -> void:
 	body_pivot = Node3D.new()
 	model.add_child(body_pivot)
 
+	if not _load_glb_model():
+		_build_box_model()
+	_build_effects()
+
+
+## Loads the Blender kart for this racer's kart_type. Returns false if the
+## file is missing so the simple box kart is used instead.
+func _load_glb_model() -> bool:
+	var path: String = KART_MODELS.get(kart_type, "")
+	if path == "" or not ResourceLoader.exists(path):
+		return false
+	var scene: PackedScene = load(path)
+	if scene == null:
+		return false
+	var inst := scene.instantiate()
+	body_pivot.add_child(inst)
+
+	# Tint every surface that uses the "Paint" material with this racer's colour.
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		var mesh_inst := mi as MeshInstance3D
+		for s in mesh_inst.mesh.get_surface_count():
+			var m := mesh_inst.mesh.surface_get_material(s)
+			if m != null and m.resource_name.begins_with("Paint") and m is BaseMaterial3D:
+				var tinted := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
+				tinted.albedo_color = body_color
+				mesh_inst.set_surface_override_material(s, tinted)
+
+	# Wheel pivots are named <Prefix>_WheelFL/FR/RL/RR. Each pivot steers;
+	# a new child node holds the tyre parts and spins.
+	for suffix in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
+		var found := inst.find_children("*" + suffix, "Node3D", true, false)
+		if found.is_empty():
+			continue
+		var pivot := found[0] as Node3D
+		var spinner := Node3D.new()
+		spinner.name = "Spin"
+		var parts := pivot.get_children()
+		pivot.add_child(spinner)
+		for part in parts:
+			pivot.remove_child(part)
+			spinner.add_child(part)
+		wheels.append(pivot)
+		wheel_spinners.append(spinner)
+	return true
+
+
+func _build_box_model() -> void:
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = body_color
 	paint.metallic = 0.3
@@ -160,6 +223,8 @@ func _build_model() -> void:
 		wheels.append(holder)
 		wheel_spinners.append(spinner)
 
+
+func _build_effects() -> void:
 	# Drift sparks at the rear wheels
 	for x: float in [0.85, -0.85]:
 		var p := _make_particles(0.06, 32, 0.3)
@@ -191,7 +256,7 @@ func _build_model() -> void:
 		tag.font_size = 48
 		tag.outline_size = 10
 		tag.pixel_size = 0.01
-		tag.position = Vector3(0, 2.1, 0)
+		tag.position = Vector3(0, 2.4, 0)
 		tag.modulate = body_color.lightened(0.3)
 		tag.no_depth_test = false
 		body_pivot.add_child(tag)
@@ -349,12 +414,12 @@ func _update_drift(dt: float, steer: float, held: bool) -> void:
 
 
 func _update_speed(dt: float, throttle: float) -> void:
-	var top := MAX_SPEED
+	var top := MAX_SPEED * float(stats["speed"])
 	if grounded and not on_road and not is_boosting():
-		top = OFFROAD_SPEED
+		top = OFFROAD_SPEED * float(stats["offroad"])
 	top *= ai_speed_mult
 	if is_boosting():
-		top = (MAX_SPEED + BOOST_EXTRA) * ai_speed_mult
+		top = (MAX_SPEED * float(stats["speed"]) + BOOST_EXTRA) * ai_speed_mult
 		speed = move_toward(speed, top, 70.0 * dt)
 		return
 	if spin_time > 0.0:
@@ -363,7 +428,7 @@ func _update_speed(dt: float, throttle: float) -> void:
 	if throttle > 0.05:
 		var target := top * throttle
 		if speed < target:
-			speed = move_toward(speed, target, ACCEL * dt)
+			speed = move_toward(speed, target, ACCEL * float(stats["accel"]) * dt)
 		else:
 			speed = move_toward(speed, target, 14.0 * dt)
 	elif throttle < -0.05:
@@ -384,7 +449,7 @@ func _update_heading(dt: float, steer: float) -> void:
 	# Slightly less agile at very high speed.
 	speed_factor *= 1.0 - clampf((absf(speed) - MAX_SPEED) / 30.0, 0.0, 0.3)
 	var dir := 1.0 if speed >= 0.0 else -1.0
-	var rate := STEER_RATE * (0.5 if not grounded else 1.0)
+	var rate := STEER_RATE * float(stats["handling"]) * (0.5 if not grounded else 1.0)
 	heading -= amount * rate * speed_factor * dir * dt
 
 

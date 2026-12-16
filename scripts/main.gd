@@ -18,6 +18,7 @@ enum State { LOADING, COUNTDOWN, RACING, FINISHED }
 @export var laps := 3
 @export var cpu_count := 5
 @export var track_seed := 7
+@export_enum("classic", "speedster", "bruiser") var player_kart := "classic"
 
 var state := State.LOADING
 var track: TrackData
@@ -110,12 +111,14 @@ func _spawn_karts() -> void:
 			k.is_player = true
 			k.kart_name = names[0]
 			k.body_color = colors[0]
+			k.kart_type = player_kart
 			player = k
 		else:
 			k.kart_name = names[cpu_index]
 			k.body_color = colors[cpu_index]
 			k.ai_speed_mult = randf_range(0.9, 0.97)
 			k.ai_lane = randf_range(-4.0, 4.0)
+			k.kart_type = ["classic", "speedster", "bruiser"][cpu_index % 3]
 			cpu_index += 1
 		k.name = "Kart_" + k.kart_name
 		add_child(k)

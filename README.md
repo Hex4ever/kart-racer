@@ -41,6 +41,20 @@ xattr -dr com.apple.quarantine addons/terrain_3d/bin
   - Shell: fired forward, and homes in on the nearest kart ahead.
 - **Dash panels:** orange chevrons on the road give a free boost.
 
+## Karts
+
+There are three Blender karts in `assets/karts/`. Each racer gets a body colour tint on the "Paint" material.
+
+| Kart | Feel |
+|---|---|
+| Classic | Balanced all-rounder |
+| Speedster | Higher top speed and sharper steering, slower off the line, worse on grass |
+| Bruiser | Heavy, so it shoves the others around. Slower to accelerate, best on grass |
+
+Pick yours with `player_kart` on the `Main` node in the Inspector. The CPU drivers rotate through all three.
+
+The Blender source is `assets/source/karts.blend`. It has a `.gdignore` so Godot doesn't import it. If you edit a kart, keep the wheel empties named `..._WheelFL`, `..._WheelFR`, `..._WheelRL` and `..._WheelRR` and keep the body material called `Paint`. Then re-export it as GLB with +Y up over the old file. The game finds the wheels by those names to spin and steer them.
+
 ## Project layout
 
 ```
@@ -65,7 +79,7 @@ scripts/input_setup.gd    key and gamepad bindings
 
 ## Ideas for what to add next
 
-- Kart and track art made in Blender, replacing the box karts
+- A kart select screen before the race
 - Engine and drift sounds
 - 2-player split-screen
 - A save of the generated terrain to a Terrain3D data folder, so you can hand-sculpt it in the editor

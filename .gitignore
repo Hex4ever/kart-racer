@@ -1,2 +1,4 @@
 .godot/
 export_presets.cfg
+.preview/
+*.blend1
