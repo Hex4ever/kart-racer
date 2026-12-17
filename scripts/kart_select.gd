@@ -106,9 +106,9 @@ func _build_preview() -> Control:
 
 	var cam := Camera3D.new()
 	cam.fov = 35.0
+	cam.transform = Transform3D.IDENTITY.looking_at(Vector3(0, -1.7, -6.2), Vector3.UP)
 	cam.position = Vector3(0, 2.3, 6.2)
 	vp.add_child(cam)
-	cam.look_at(Vector3(0, 0.6, 0), Vector3.UP)
 
 	var pad := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
