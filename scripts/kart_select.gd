@@ -55,8 +55,8 @@ func _ready() -> void:
 	root.add_theme_constant_override("separation", 40)
 	root.offset_left = 80
 	root.offset_right = -80
-	root.offset_top = 70
-	root.offset_bottom = -70
+	root.offset_top = 40
+	root.offset_bottom = -40
 	add_child(root)
 
 	root.add_child(_build_preview())
@@ -71,7 +71,7 @@ func _build_preview() -> Control:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.size_flags_stretch_ratio = 1.3
 
-	var heading := _label("CHOOSE YOUR KART", 44, Color(1, 0.9, 0.2))
+	var heading := _label("CHOOSE YOUR KART", 40, Color(1, 0.9, 0.2))
 	col.add_child(heading)
 
 	var svc := SubViewportContainer.new()
@@ -135,7 +135,81 @@ func _build_preview() -> Control:
 	var hint := _label("A / D  or  Left / Right", 20, Color(1, 1, 1, 0.6))
 	arrows.add_child(hint)
 	arrows.add_child(_button(">", func(): _change_kart(1)))
+	col.add_child(_build_controls())
 	return col
+
+
+# Action, keyboard keys, gamepad buttons
+const CONTROLS := [
+	["Drive", ["W", "Up"], "RT / A"],
+	["Brake / reverse", ["S", "Down"], "LT / B"],
+	["Steer", ["A", "D", "Left", "Right"], "Left stick"],
+	["Drift (hold while turning)", ["Space", "Shift"], "RB"],
+	["Use item", ["E", "Ctrl"], "LB / X"],
+	["Back on track", ["R"], "Y"],
+	["Restart race", ["Enter"], "Start"],
+]
+
+
+func _build_controls() -> Control:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0, 0, 0, 0.45)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 22
+	sb.content_margin_right = 22
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	panel.add_theme_stylebox_override("panel", sb)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+	box.add_child(_label("CONTROLS", 22, Color(1, 0.9, 0.2)))
+
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 6)
+	box.add_child(grid)
+	grid.add_child(_label("", 15, Color.WHITE))
+	grid.add_child(_label("Keyboard", 15, Color(1, 1, 1, 0.55)))
+	grid.add_child(_label("Gamepad", 15, Color(1, 1, 1, 0.55)))
+	for row in CONTROLS:
+		var action := _label(row[0], 18, Color.WHITE)
+		action.custom_minimum_size = Vector2(250, 0)
+		grid.add_child(action)
+		var keys := HBoxContainer.new()
+		keys.add_theme_constant_override("separation", 6)
+		for k in row[1]:
+			keys.add_child(_keycap(k))
+		grid.add_child(keys)
+		grid.add_child(_label(row[2], 17, Color(1, 1, 1, 0.8)))
+
+	var tip := _label("Drive through ? boxes, wait for the slot to stop spinning, then press E. Hold drift through a corner until the sparks turn orange or purple, then let go for a boost.", 16, Color(1, 1, 1, 0.75))
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(tip)
+	return panel
+
+
+func _keycap(text: String) -> Control:
+	var cap := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.92, 0.92, 0.95)
+	sb.set_corner_radius_all(6)
+	sb.border_width_bottom = 3
+	sb.border_color = Color(0.55, 0.55, 0.6)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 1
+	cap.add_theme_stylebox_override("panel", sb)
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 15)
+	l.add_theme_color_override("font_color", Color(0.08, 0.08, 0.1))
+	cap.add_child(l)
+	return cap
 
 
 func _build_panel() -> Control:
