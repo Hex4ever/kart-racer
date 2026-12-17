@@ -131,24 +131,10 @@ func _build_model() -> void:
 ## Loads the Blender kart for this racer's kart_type. Returns false if the
 ## file is missing so the simple box kart is used instead.
 func _load_glb_model() -> bool:
-	var path: String = KART_MODELS.get(kart_type, "")
-	if path == "" or not ResourceLoader.exists(path):
+	var inst := Kart.instantiate_model(kart_type, body_color)
+	if inst == null:
 		return false
-	var scene: PackedScene = load(path)
-	if scene == null:
-		return false
-	var inst := scene.instantiate()
 	body_pivot.add_child(inst)
-
-	# Tint every surface that uses the "Paint" material with this racer's colour.
-	for mi in inst.find_children("*", "MeshInstance3D", true, false):
-		var mesh_inst := mi as MeshInstance3D
-		for s in mesh_inst.mesh.get_surface_count():
-			var m := mesh_inst.mesh.surface_get_material(s)
-			if m != null and m.resource_name.begins_with("Paint") and m is BaseMaterial3D:
-				var tinted := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
-				tinted.albedo_color = body_color
-				mesh_inst.set_surface_override_material(s, tinted)
 
 	# Wheel pivots are named <Prefix>_WheelFL/FR/RL/RR. Each pivot steers;
 	# a new child node holds the tyre parts and spins.
@@ -167,6 +153,31 @@ func _load_glb_model() -> bool:
 		wheels.append(pivot)
 		wheel_spinners.append(spinner)
 	return true
+
+
+## Loads a kart GLB and tints its "Paint" material. Also used by the kart
+## select screen. Returns null if the model file is missing.
+static func instantiate_model(type: String, color: Color) -> Node3D:
+	var path: String = KART_MODELS.get(type, "")
+	if path == "" or not ResourceLoader.exists(path):
+		return null
+	var scene: PackedScene = load(path)
+	if scene == null:
+		return null
+	var inst := scene.instantiate() as Node3D
+	tint_model(inst, color)
+	return inst
+
+
+static func tint_model(inst: Node, color: Color) -> void:
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		var mesh_inst := mi as MeshInstance3D
+		for s in mesh_inst.mesh.get_surface_count():
+			var m := mesh_inst.mesh.surface_get_material(s)
+			if m != null and m.resource_name.begins_with("Paint") and m is BaseMaterial3D:
+				var tinted := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
+				tinted.albedo_color = color
+				mesh_inst.set_surface_override_material(s, tinted)
 
 
 func _build_box_model() -> void:

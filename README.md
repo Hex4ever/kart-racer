@@ -51,7 +51,7 @@ There are three Blender karts in `assets/karts/`. Each racer gets a body colour 
 | Speedster | Higher top speed and sharper steering, slower off the line, worse on grass |
 | Bruiser | Heavy, so it shoves the others around. Slower to accelerate, best on grass |
 
-Pick yours with `player_kart` on the `Main` node in the Inspector. The CPU drivers rotate through all three.
+Before each race a select screen shows a rotating preview with stat bars. A/D or Left/Right changes the kart, W/S or Up/Down changes the paint, and Enter, Space or gamepad A starts the race. You can also click with the mouse. Your last pick is remembered when you restart. To skip the screen while testing, untick `show_kart_select` on the `Main` node and set `player_kart` and `player_color` there. The CPU drivers rotate through all three karts and never use your paint color.
 
 The Blender source is `assets/source/karts.blend`. It has a `.gdignore` so Godot doesn't import it. If you edit a kart, keep the wheel empties named `..._WheelFL`, `..._WheelFR`, `..._WheelRL` and `..._WheelRR` and keep the body material called `Paint`. Then re-export it as GLB with +Y up over the old file. The game finds the wheels by those names to spin and steer them.
 
@@ -67,6 +67,7 @@ scripts/kart.gd           kart physics, drifting, boosts, items, CPU driver
 scripts/chase_camera.gd   follow camera
 scripts/item_box.gd, banana.gd, shell.gd, boost_pad.gd
 scripts/hud.gd, minimap.gd
+scripts/kart_select.gd   pre-race kart and paint picker
 scripts/input_setup.gd    key and gamepad bindings
 ```
 
@@ -79,7 +80,6 @@ scripts/input_setup.gd    key and gamepad bindings
 
 ## Ideas for what to add next
 
-- A kart select screen before the race
 - Engine and drift sounds
 - 2-player split-screen
 - A save of the generated terrain to a Terrain3D data folder, so you can hand-sculpt it in the editor

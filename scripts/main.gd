@@ -12,13 +12,16 @@ const Hud := preload("res://scripts/hud.gd")
 const TerrainFactory := preload("res://scripts/terrain_factory.gd")
 const TrackMeshes := preload("res://scripts/track_meshes.gd")
 const InputSetup := preload("res://scripts/input_setup.gd")
+const KartSelect := preload("res://scripts/kart_select.gd")
 
-enum State { LOADING, COUNTDOWN, RACING, FINISHED }
+enum State { LOADING, SELECT, COUNTDOWN, RACING, FINISHED }
 
 @export var laps := 3
 @export var cpu_count := 5
 @export var track_seed := 7
+@export var show_kart_select := true
 @export_enum("classic", "speedster", "bruiser") var player_kart := "classic"
+@export var player_color := Color(0.9, 0.15, 0.15)
 
 var state := State.LOADING
 var track: TrackData
@@ -43,6 +46,22 @@ func _ready() -> void:
 	await get_tree().process_frame
 	_build_world()
 	hud.hide_loading()
+	if show_kart_select:
+		state = State.SELECT
+		var sel := KartSelect.new()
+		add_child(sel)
+		var picked: Array = await sel.chosen
+		player_kart = picked[0]
+		player_color = picked[1]
+	_start_race()
+
+
+## Spawns the field once the player's kart is known and starts the countdown.
+func _start_race() -> void:
+	_spawn_karts()
+	camera.target = player
+	camera.snap()
+	hud.setup(self)
 	state = State.COUNTDOWN
 
 
@@ -56,15 +75,17 @@ func _build_world() -> void:
 	TrackMeshes.build_scenery(self, track)
 	_spawn_item_boxes()
 	_spawn_boost_pads()
-	_spawn_karts()
 
 	camera = ChaseCam.new()
-	camera.target = player
 	camera.track = track
 	add_child(camera)
 	camera.current = true
-	camera.snap()
-	hud.setup(self)
+	# Backdrop shot of the start gate while the player picks a kart.
+	var gate := track.point_at(0.0)
+	var fwd := track.tangent_at(0.0)
+	var right := track.right_at(0.0)
+	camera.global_position = gate + fwd * 22.0 + right * 10.0 + Vector3.UP * 7.0
+	camera.look_at(gate + Vector3.UP * 4.0, Vector3.UP)
 
 
 func _setup_environment() -> void:
@@ -100,7 +121,9 @@ func _spawn_karts() -> void:
 	var colors := [Color(0.9, 0.15, 0.15), Color(0.15, 0.45, 0.95), Color(0.2, 0.8, 0.3),
 		Color(0.95, 0.75, 0.1), Color(0.7, 0.3, 0.9), Color(1.0, 0.5, 0.1), Color(0.1, 0.8, 0.8), Color(0.9, 0.4, 0.7)]
 	var names := ["YOU", "Bolt", "Mango", "Pixel", "Nova", "Rusty", "Zippy", "Comet"]
-	var total := mini(cpu_count + 1, colors.size())
+	# CPUs never share the player's paint.
+	var cpu_colors: Array = colors.filter(func(c): return not c.is_equal_approx(player_color))
+	var total := mini(cpu_count + 1, cpu_colors.size() + 1)
 	var player_slot := total - 1      # start at the back, Mario Kart style
 	var cpu_index := 1
 	for slot in total:
@@ -110,12 +133,12 @@ func _spawn_karts() -> void:
 		if slot == player_slot:
 			k.is_player = true
 			k.kart_name = names[0]
-			k.body_color = colors[0]
+			k.body_color = player_color
 			k.kart_type = player_kart
 			player = k
 		else:
 			k.kart_name = names[cpu_index]
-			k.body_color = colors[cpu_index]
+			k.body_color = cpu_colors[cpu_index - 1]
 			k.ai_speed_mult = randf_range(0.9, 0.97)
 			k.ai_lane = randf_range(-4.0, 4.0)
 			k.kart_type = ["classic", "speedster", "bruiser"][cpu_index % 3]
@@ -174,7 +197,7 @@ func _physics_process(dt: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("restart") and state != State.LOADING:
+	if event.is_action_pressed("restart") and state != State.LOADING and state != State.SELECT:
 		get_tree().reload_current_scene()
 
 
