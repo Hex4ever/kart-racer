@@ -8,7 +8,9 @@ static var used_terrain3d := false
 
 
 static func build(parent: Node3D, track: TrackData) -> Node3D:
-	if ClassDB.class_exists("Terrain3D"):
+	# Terrain3D's shader is larger than WebGL's 16 KB uniform limit on many
+	# browsers (Safari, most laptops), so web builds use the mesh terrain.
+	if ClassDB.class_exists("Terrain3D") and not OS.has_feature("web"):
 		var t := _build_terrain3d(parent, track)
 		if t != null:
 			used_terrain3d = true
