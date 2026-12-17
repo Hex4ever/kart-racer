@@ -8,6 +8,7 @@ const ItemBox := preload("res://scripts/item_box.gd")
 const BoostPad := preload("res://scripts/boost_pad.gd")
 const Banana := preload("res://scripts/banana.gd")
 const Shell := preload("res://scripts/shell.gd")
+const Bomb := preload("res://scripts/bomb.gd")
 const Hud := preload("res://scripts/hud.gd")
 const TerrainFactory := preload("res://scripts/terrain_factory.gd")
 const TrackMeshes := preload("res://scripts/track_meshes.gd")
@@ -20,6 +21,8 @@ enum State { LOADING, SELECT, COUNTDOWN, RACING, FINISHED }
 @export var cpu_count := 5
 @export var track_seed := 7
 @export var show_kart_select := true
+## Testing: every item box gives this item (NONE = normal random odds).
+@export_enum("NONE", "BOOST", "TRIPLE_BOOST", "BANANA", "SHELL", "TRIPLE_BANANA", "BOMB", "LIGHTNING", "SHIELD", "STAR", "ROCKET") var debug_force_item := 0
 @export_enum("classic", "speedster", "bruiser") var player_kart := "classic"
 @export var player_color := Color(0.9, 0.15, 0.15)
 
@@ -152,7 +155,7 @@ func _spawn_karts() -> void:
 
 
 func _spawn_item_boxes() -> void:
-	for frac in [0.12, 0.42, 0.72]:
+	for frac in [0.1, 0.34, 0.6, 0.8]:
 		var off: float = track.length * frac
 		for lane in [-6.0, -2.0, 2.0, 6.0]:
 			var box := ItemBox.new()
@@ -248,20 +251,59 @@ func _refresh_results() -> void:
 
 # ---------------------------------------------------------------- Items
 
+# Item odds by race position. Weights per item; the leader gets defensive
+# items, the back of the pack gets the big catch-up ones.
+const ODDS_FRONT := {
+	Kart.Item.BANANA: 26, Kart.Item.TRIPLE_BANANA: 14, Kart.Item.SHELL: 18, Kart.Item.BOMB: 14,
+	Kart.Item.SHIELD: 18, Kart.Item.BOOST: 10,
+}
+const ODDS_MID := {
+	Kart.Item.BANANA: 10, Kart.Item.TRIPLE_BANANA: 10, Kart.Item.SHELL: 18, Kart.Item.BOMB: 14,
+	Kart.Item.SHIELD: 10, Kart.Item.BOOST: 16, Kart.Item.TRIPLE_BOOST: 10, Kart.Item.STAR: 8,
+	Kart.Item.LIGHTNING: 2,
+}
+const ODDS_BACK := {
+	Kart.Item.SHELL: 12, Kart.Item.BOMB: 8, Kart.Item.SHIELD: 5, Kart.Item.BOOST: 14,
+	Kart.Item.TRIPLE_BOOST: 18, Kart.Item.STAR: 16, Kart.Item.ROCKET: 14, Kart.Item.LIGHTNING: 8,
+	Kart.Item.TRIPLE_BANANA: 5,
+}
+
+
 func roll_item(k: Kart) -> int:
+	if debug_force_item != 0:
+		return debug_force_item
 	var n := karts.size()
-	var r := randf()
-	if k.race_pos == 1:
-		if r < 0.6:
-			return Kart.Item.BANANA
-		return Kart.Item.SHELL if r < 0.85 else Kart.Item.BOOST
-	if k.race_pos <= n / 2:
-		if r < 0.3:
-			return Kart.Item.BANANA
-		return Kart.Item.SHELL if r < 0.65 else Kart.Item.BOOST
-	if r < 0.3:
-		return Kart.Item.SHELL
-	return Kart.Item.BOOST if r < 0.7 else Kart.Item.TRIPLE_BOOST
+	var frac := float(k.race_pos - 1) / maxf(float(n - 1), 1.0)   # 0 = leader, 1 = last
+	var table: Dictionary = ODDS_FRONT
+	if frac > 0.66:
+		table = ODDS_BACK
+	elif frac > 0.2:
+		table = ODDS_MID
+	var total := 0
+	for w in table.values():
+		total += int(w)
+	var r := randi() % total
+	for it in table:
+		r -= int(table[it])
+		if r < 0:
+			return it
+	return Kart.Item.BOOST
+
+
+func spawn_bomb(k: Kart) -> void:
+	var b := Bomb.new()
+	b.owner_kart = k
+	b.race = self
+	add_child(b)
+	b.throw(k.global_position + k.forward_flat() * 1.5 + Vector3.UP * 1.2, k.forward_flat(), k.speed)
+
+
+## Lightning: everyone except the user spins out and shrinks.
+func cast_lightning(user: Kart) -> void:
+	for k in karts:
+		if k != user:
+			k.zap()
+	hud.lightning_flash(user.is_player)
 
 
 func spawn_banana(k: Kart) -> void:

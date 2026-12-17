@@ -34,11 +34,22 @@ xattr -dr com.apple.quarantine addons/terrain_3d/bin
 
 - **Drifting:** hold drift while turning above about 40 km/h. The sparks change from blue to orange to purple as the drift charges, and steering into the turn charges it faster. Let go for a mini-turbo: blue 0.6 s, orange 1.0 s, purple 1.5 s.
 - **Off-road:** grass and dirt cap your speed at around 58 km/h unless you're boosting.
-- **Item boxes:** there are three rows around the lap. What you get depends on your position. The leader mostly gets bananas and shells, and the back of the pack gets boosts and triple boosts.
-  - Boost: a short burst of speed.
-  - Boost x3: three boosts, used one at a time.
-  - Banana: dropped behind you. Whoever hits it spins out.
-  - Shell: fired forward, and homes in on the nearest kart ahead.
+- **Item boxes:** four rows around the lap. When you hit one, the item slot spins for about a second before it lands on an item. Your race position decides the odds: the leader mostly gets defensive items, and the back of the pack gets the big catch-up ones.
+
+| Item | What it does |
+|---|---|
+| Boost | Short burst of speed |
+| Boost x3 | Three boosts, one per press |
+| Banana | Dropped behind you. Spins out whoever hits it |
+| Banana x3 | Three bananas, one per press |
+| Shell | Fired forward, homes in on the nearest kart ahead |
+| Bomb | Thrown ahead in an arc. Explodes on contact or after 3 seconds and spins out everyone nearby, you included |
+| Shield | Bubble that blocks one hit, lasts 10 seconds |
+| Star | 7 seconds of invincibility and extra speed, grass doesn't slow you, and you knock over any kart you touch |
+| Rocket | Drives for you at high speed for 4 seconds, invincible and knocking karts aside |
+| Lightning | Zaps every other racer: they spin out and shrink for a few seconds (slower). Shields don't block it, Star and Rocket do |
+
+To test one item, set `debug_force_item` on the `Main` node and every box will give that item. Set it back to NONE when you're done.
 - **Dash panels:** orange chevrons on the road give a free boost.
 
 ## Karts
@@ -65,7 +76,7 @@ scripts/terrain_factory.gd Terrain3D setup (textures, collision) + fallback mesh
 scripts/track_meshes.gd   road, curbs, centre line, start gate, trees and rocks
 scripts/kart.gd           kart physics, drifting, boosts, items, CPU driver
 scripts/chase_camera.gd   follow camera
-scripts/item_box.gd, banana.gd, shell.gd, boost_pad.gd
+scripts/item_box.gd, banana.gd, shell.gd, bomb.gd, boost_pad.gd
 scripts/hud.gd, minimap.gd
 scripts/kart_select.gd   pre-race kart and paint picker
 scripts/input_setup.gd    key and gamepad bindings

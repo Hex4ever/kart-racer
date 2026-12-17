@@ -16,6 +16,10 @@ var results: Label
 var hint: Label
 var minimap   # minimap.gd (Control)
 var _flash_time := 0.0
+var item_style: StyleBoxFlat
+var effect_label: Label
+var zap_rect: ColorRect
+var _roll_tick := 0.0
 
 
 func _ready() -> void:
@@ -60,14 +64,28 @@ func setup(main: Node) -> void:
 	sb.border_color = Color(1, 1, 1, 0.8)
 	sb.set_border_width_all(4)
 	sb.set_corner_radius_all(14)
+	item_style = sb
 	item_panel.add_theme_stylebox_override("panel", sb)
-	item_panel.custom_minimum_size = Vector2(200, 90)
+	item_panel.custom_minimum_size = Vector2(240, 90)
 	item_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	item_panel.position = Vector2(-100, 20)
+	item_panel.position = Vector2(-120, 20)
 	add_child(item_panel)
 	item_label = _label(30, Color.WHITE, item_panel)
 	item_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	item_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+	# Active power-up timer under the item slot (shield / star / rocket / shrunk)
+	effect_label = _label(22, Color.WHITE)
+	effect_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	effect_label.position = Vector2(-150, 118)
+	effect_label.custom_minimum_size = Vector2(300, 0)
+	effect_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	zap_rect = ColorRect.new()
+	zap_rect.color = Color(1, 1, 0.85, 0.0)
+	zap_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	zap_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(zap_rect)
 
 	drift_bar = ProgressBar.new()
 	drift_bar.min_value = 0.0
@@ -134,7 +152,7 @@ func _process(dt: float) -> void:
 	lap_label.text = "LAP %d / %d" % [clampi(p.lap, 1, race.laps), race.laps]
 	time_label.text = _fmt_time(race.race_time)
 	speed_label.text = "%d km/h" % int(absf(p.speed) * 3.6)
-	item_label.text = p.item_label() if p.item != Kart.Item.NONE else "-"
+	_update_item_slot(p, dt)
 	drift_bar.value = p.drift_charge if p.drifting else 0.0
 	drift_bar.modulate = Kart.TIER_COLORS[p.drift_tier()] if p.drifting else Color(1, 1, 1, 0.3)
 	if _flash_time > 0.0:
@@ -142,6 +160,44 @@ func _process(dt: float) -> void:
 		if _flash_time <= 0.0:
 			center_label.visible = false
 	minimap.queue_redraw()
+
+
+func _update_item_slot(p: Kart, dt: float) -> void:
+	var col := Color(1, 1, 1, 0.8)
+	if p.item == Kart.Item.NONE:
+		item_label.text = "-"
+	elif p.item_roll > 0.0:
+		# Roulette: flick through random item names until it lands.
+		_roll_tick -= dt
+		if _roll_tick <= 0.0:
+			_roll_tick = 0.07
+			var i := randi_range(1, Kart.ITEM_NAMES.size() - 1)
+			item_label.text = Kart.ITEM_NAMES[i]
+			col = Kart.ITEM_COLORS[i]
+			item_style.border_color = col
+	else:
+		item_label.text = p.item_label()
+		col = Kart.ITEM_COLORS[p.item]
+	if p.item == Kart.Item.NONE or p.item_roll <= 0.0:
+		item_style.border_color = col
+
+	var fx: Array[String] = []
+	if p.star_time > 0.0:
+		fx.append("STAR %.1f" % p.star_time)
+	if p.rocket_time > 0.0:
+		fx.append("ROCKET %.1f" % p.rocket_time)
+	if p.shield_time > 0.0:
+		fx.append("SHIELD %.1f" % p.shield_time)
+	if p.shrink_time > 0.0:
+		fx.append("SHRUNK %.1f" % p.shrink_time)
+	effect_label.text = "   ".join(fx)
+
+
+func lightning_flash(by_player: bool) -> void:
+	zap_rect.color.a = 0.75
+	var tw := create_tween()
+	tw.tween_property(zap_rect, "color:a", 0.0, 0.6)
+	flash("LIGHTNING!" if by_player else "ZAPPED!", 1.0)
 
 
 func show_results(lines: Array) -> void:

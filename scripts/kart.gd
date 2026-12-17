@@ -7,8 +7,18 @@ extends RigidBody3D
 
 signal item_changed(kart: Kart)
 
-enum Item { NONE, BOOST, TRIPLE_BOOST, BANANA, SHELL }
-const ITEM_NAMES := ["", "BOOST", "BOOST x3", "BANANA", "SHELL"]
+enum Item { NONE, BOOST, TRIPLE_BOOST, BANANA, SHELL, TRIPLE_BANANA, BOMB, LIGHTNING, SHIELD, STAR, ROCKET }
+const ITEM_NAMES := ["", "BOOST", "BOOST x3", "BANANA", "SHELL", "BANANA x3", "BOMB", "LIGHTNING", "SHIELD", "STAR", "ROCKET"]
+const ITEM_COLORS := [
+	Color(1, 1, 1), Color(1.0, 0.55, 0.1), Color(1.0, 0.55, 0.1), Color(1.0, 0.85, 0.15), Color(0.95, 0.15, 0.15),
+	Color(1.0, 0.85, 0.15), Color(0.45, 0.45, 0.5), Color(1.0, 0.95, 0.4), Color(0.3, 0.85, 1.0), Color(1.0, 0.8, 0.1),
+	Color(0.75, 0.35, 1.0),
+]
+const ROLL_TIME := 1.1        # item roulette spin before you can use it
+const SHIELD_TIME := 10.0
+const STAR_TIME := 7.0
+const ROCKET_TIME := 4.0
+const SHRINK_TIME := 4.5
 
 const BALL_RADIUS := 0.7
 const MAX_SPEED := 30.0
@@ -65,6 +75,14 @@ var invuln_time := 0.0
 
 var item: Item = Item.NONE
 var item_uses := 0
+var item_roll := 0.0       # > 0 while the roulette is spinning
+var shield_time := 0.0
+var star_time := 0.0
+var rocket_time := 0.0
+var shrink_time := 0.0
+var aura: MeshInstance3D
+var aura_mat: StandardMaterial3D
+var _fx_t := 0.0
 
 # Race progress
 var lap := 0
@@ -236,6 +254,23 @@ func _build_box_model() -> void:
 
 
 func _build_effects() -> void:
+	# Bubble used for shield / star / rocket
+	aura = MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.6
+	sm.height = 2.6
+	aura.mesh = sm
+	aura_mat = StandardMaterial3D.new()
+	aura_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	aura_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	aura_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	aura_mat.albedo_color = Color(0.3, 0.85, 1.0, 0.22)
+	aura.material_override = aura_mat
+	aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	aura.position = Vector3(0, 0.8, 0)
+	aura.visible = false
+	body_pivot.add_child(aura)
+
 	# Drift sparks at the rear wheels
 	for x: float in [0.85, -0.85]:
 		var p := _make_particles(0.06, 32, 0.3)
@@ -364,11 +399,17 @@ func _physics_process(dt: float) -> void:
 			if Input.is_action_just_pressed("respawn"):
 				respawn()
 		else:
-			var ai := _ai_input(dt)
+			var ai := _ai_input(dt, ai_lane)
 			throttle = ai.x
 			steer = ai.y
 			drift_held = ai.z > 0.5
 			use_item = _ai_wants_item(dt)
+
+	if rocket_time > 0.0 and input_enabled:
+		var auto := _ai_input(dt, 0.0)
+		throttle = 1.0
+		steer = auto.y
+		drift_held = false
 
 	_last_steer = steer
 	_ground_check()
@@ -376,6 +417,7 @@ func _physics_process(dt: float) -> void:
 	_update_speed(dt, throttle)
 	_update_heading(dt, steer)
 	_apply_velocity(dt)
+	_ram_check()
 	if use_item:
 		_use_item()
 	_update_progress()
@@ -425,9 +467,17 @@ func _update_drift(dt: float, steer: float, held: bool) -> void:
 
 
 func _update_speed(dt: float, throttle: float) -> void:
+	if rocket_time > 0.0:
+		speed = move_toward(speed, MAX_SPEED * 1.5, 60.0 * dt)
+		return
+	var star := star_time > 0.0
 	var top := MAX_SPEED * float(stats["speed"])
-	if grounded and not on_road and not is_boosting():
+	if grounded and not on_road and not is_boosting() and not star:
 		top = OFFROAD_SPEED * float(stats["offroad"])
+	if star:
+		top += 5.0
+	if shrink_time > 0.0:
+		top *= 0.7
 	top *= ai_speed_mult
 	if is_boosting():
 		top = (MAX_SPEED * float(stats["speed"]) + BOOST_EXTRA) * ai_speed_mult
@@ -514,7 +564,13 @@ func _update_timers(dt: float) -> void:
 		spin_angle += 14.0 * dt
 	else:
 		spin_angle = lerp_angle(spin_angle, 0.0, clampf(10.0 * dt, 0.0, 1.0))
-	flame.emitting = is_boosting()
+	item_roll = maxf(item_roll - dt, 0.0)
+	shield_time = maxf(shield_time - dt, 0.0)
+	star_time = maxf(star_time - dt, 0.0)
+	rocket_time = maxf(rocket_time - dt, 0.0)
+	shrink_time = maxf(shrink_time - dt, 0.0)
+	flame.emitting = is_boosting() or rocket_time > 0.0
+	_update_aura(dt)
 	if not is_player or autopilot:
 		if input_enabled and absf(speed) < 2.0 and spin_time <= 0.0:
 			stuck_time += dt
@@ -549,6 +605,39 @@ func _update_model(dt: float) -> void:
 			wheels[i].rotation.y = lerpf(wheels[i].rotation.y, -_last_steer * 0.4, w)
 
 
+func _update_aura(dt: float) -> void:
+	_fx_t += dt
+	var target_scale := 0.55 if shrink_time > 0.0 else 1.0
+	body_pivot.scale = body_pivot.scale.lerp(Vector3.ONE * target_scale, clampf(6.0 * dt, 0.0, 1.0))
+	if star_time > 0.0:
+		aura.visible = true
+		var c := Color.from_hsv(fmod(_fx_t * 1.5, 1.0), 0.8, 1.0)
+		c.a = 0.35 if star_time > 1.5 or fmod(_fx_t, 0.2) < 0.1 else 0.05
+		aura_mat.albedo_color = c
+	elif rocket_time > 0.0:
+		aura.visible = true
+		aura_mat.albedo_color = Color(0.75, 0.35, 1.0, 0.3)
+	elif shield_time > 0.0:
+		aura.visible = true
+		var a := 0.22 if shield_time > 2.0 or fmod(_fx_t, 0.25) < 0.125 else 0.05
+		aura_mat.albedo_color = Color(0.3, 0.85, 1.0, a)
+	else:
+		aura.visible = false
+
+
+## Star and Rocket knock over any kart they touch.
+func _ram_check() -> void:
+	if (star_time <= 0.0 and rocket_time <= 0.0) or race == null:
+		return
+	for k in race.karts:
+		if k != self and k.global_position.distance_to(global_position) < 2.4:
+			k.hit()
+
+
+func is_invincible() -> bool:
+	return star_time > 0.0 or rocket_time > 0.0
+
+
 func _check_out_of_bounds() -> void:
 	var p := global_position
 	if absf(p.x) > 505.0 or absf(p.z) > 505.0 or p.y < track.height_at(p.x, p.z) - 6.0:
@@ -562,7 +651,11 @@ func start_boost(seconds: float) -> void:
 
 
 func hit() -> bool:
-	if invuln_time > 0.0 or spin_time > 0.0:
+	if is_invincible() or invuln_time > 0.0 or spin_time > 0.0:
+		return false
+	if shield_time > 0.0:
+		shield_time = 0.0       # the shield pops instead
+		invuln_time = 0.6
 		return false
 	spin_time = 1.3
 	invuln_time = 2.2
@@ -573,29 +666,55 @@ func hit() -> bool:
 	return true
 
 
+## Lightning: spin out and shrink for a few seconds.
+func zap() -> void:
+	if is_invincible():
+		return
+	shield_time = 0.0
+	invuln_time = 0.0
+	hit()
+	shrink_time = SHRINK_TIME
+
+
 # ------------------------------------------------------------------ Items
 
 func give_item(new_item: Item) -> bool:
 	if item != Item.NONE:
 		return false
 	item = new_item
-	item_uses = 3 if new_item == Item.TRIPLE_BOOST else 1
-	ai_item_timer = randf_range(1.0, 4.0)
+	item_uses = 3 if new_item in [Item.TRIPLE_BOOST, Item.TRIPLE_BANANA] else 1
+	item_roll = ROLL_TIME
+	ai_item_timer = ROLL_TIME + randf_range(0.5, 3.0)
 	item_changed.emit(self)
 	return true
 
 
 func _use_item() -> void:
-	if item == Item.NONE or race == null:
+	if item == Item.NONE or race == null or item_roll > 0.0:
 		return
 	match item:
 		Item.BOOST, Item.TRIPLE_BOOST:
 			start_boost(1.2)
 			speed = maxf(speed, MAX_SPEED)
-		Item.BANANA:
+		Item.BANANA, Item.TRIPLE_BANANA:
 			race.spawn_banana(self)
 		Item.SHELL:
 			race.spawn_shell(self)
+		Item.BOMB:
+			race.spawn_bomb(self)
+		Item.LIGHTNING:
+			race.cast_lightning(self)
+		Item.SHIELD:
+			shield_time = SHIELD_TIME
+		Item.STAR:
+			star_time = STAR_TIME
+			spin_time = 0.0
+			shrink_time = 0.0
+		Item.ROCKET:
+			rocket_time = ROCKET_TIME
+			drifting = false
+			spin_time = 0.0
+			shrink_time = 0.0
 	item_uses -= 1
 	if item_uses <= 0:
 		item = Item.NONE
@@ -605,15 +724,17 @@ func _use_item() -> void:
 func item_label() -> String:
 	if item == Item.TRIPLE_BOOST:
 		return "BOOST x%d" % item_uses
+	if item == Item.TRIPLE_BANANA:
+		return "BANANA x%d" % item_uses
 	return ITEM_NAMES[item]
 
 
 # ------------------------------------------------------------------ CPU driver
 
 ## Returns Vector3(throttle, steer, drift_held).
-func _ai_input(_dt: float) -> Vector3:
+func _ai_input(_dt: float, lane: float) -> Vector3:
 	var look := last_offset + 10.0 + absf(speed) * 0.55
-	var target := track.point_at(look) + track.right_at(look) * ai_lane
+	var target := track.point_at(look) + track.right_at(look) * lane
 	var to := target - global_position
 	to.y = 0.0
 	var fwd := forward_flat()
@@ -636,7 +757,7 @@ func _ai_input(_dt: float) -> Vector3:
 
 
 func _ai_wants_item(dt: float) -> bool:
-	if item == Item.NONE:
+	if item == Item.NONE or item_roll > 0.0:
 		return false
 	ai_item_timer -= dt
 	if ai_item_timer > 0.0:
