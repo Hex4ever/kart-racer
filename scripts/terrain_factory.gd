@@ -29,6 +29,10 @@ static func _build_terrain3d(parent: Node3D, track: TrackData) -> Node3D:
 
 	if terrain.material == null:
 		terrain.material = ClassDB.instantiate("Terrain3DMaterial")
+	# We only use 16 regions. The default cap (1024) makes the shader's uniform
+	# block too big for WebGL, so the terrain wouldn't draw in browsers.
+	if "max_regions" in terrain.material:
+		terrain.material.max_regions = 64
 	terrain.material.world_background = 0          # NONE: nothing outside regions
 	terrain.material.auto_shader_enabled = true    # grass on flats, rock on slopes
 	terrain.material.set_shader_param("auto_slope", 2.5)
